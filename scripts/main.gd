@@ -11,11 +11,20 @@ const GOLD := Color("#d3a13b")
 const PLAYER := Color("#2f4858")
 const TRIANGLE := Color("#9a5d36")
 const ORBIS := Color("#414b5f")
+const FLOOR := Color("#e8dcc8")
+const FLOOR_LINE := Color(0.18, 0.16, 0.13, 0.08)
+const SHADOW := Color(0.05, 0.04, 0.03, 0.16)
+const CIVILIAN := Color("#677f6a")
+const GRID_STEP := 40
+const INTERACTION_RANGE := 75.0
+const DYNAMIC_PASSAGE_WALL := Rect2(610, 300, 28, 120)
 
 var player_pos := Vector2(170, 350)
 var player_size := 42.0
 var player_speed := 185.0
 var player_can_move := true
+var player_facing := Vector2.RIGHT
+var player_step := 0.0
 
 var stage := 0
 var current_scene := 0
@@ -148,12 +157,14 @@ func update_player(delta: float) -> void:
 	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if dir == Vector2.ZERO:
 		return
+	player_facing = dir.normalized()
 	var speed := player_speed
 	if Input.is_action_pressed("sneak"):
 		speed *= 0.55
 	var from := player_pos
 	var target := from + dir * speed * delta
 	player_pos = move_with_walls(from, target)
+	player_step += player_pos.distance_to(from) * 0.12
 
 
 func move_with_walls(from: Vector2, target: Vector2) -> Vector2:
@@ -181,6 +192,7 @@ func load_scene(index: int) -> void:
 	measured_text = ""
 	interaction_hint = ""
 	passage_open = false
+	was_passage_open = false
 	passed_slice = false
 	match index:
 		0:
@@ -242,19 +254,19 @@ func add_target(name: String, kind: String, rect: Rect2, measure: String, hint: 
 func update_slice_state() -> void:
 	if current_scene != 3:
 		passage_open = false
+		was_passage_open = false
 		return
 	var radius := get_slice_radius()
 	was_passage_open = passage_open
 	passage_open = radius > 82.0
 	if passage_open and not was_passage_open:
 		play_sfx("slice")
-	var dynamic_wall := Rect2(610, 300, 28, 120)
-	var wall_index := walls.find(dynamic_wall)
+	var wall_index := walls.find(DYNAMIC_PASSAGE_WALL)
 	if passage_open:
 		if wall_index != -1:
 			walls.remove_at(wall_index)
 	elif wall_index == -1:
-		walls.append(dynamic_wall)
+		walls.append(DYNAMIC_PASSAGE_WALL)
 	if not passed_slice and player_pos.x > 650:
 		passed_slice = true
 		measured_name = "临时通道"
@@ -283,15 +295,28 @@ func update_scene_progress() -> void:
 
 func get_nearest_interactable() -> Dictionary:
 	var best := {}
-	var best_dist := 999999.0
+	var best_dist := INF
+	var best_center_dist := INF
 	for item in interactables:
 		var rect: Rect2 = item["rect"]
 		var center := rect.get_center()
-		var dist := player_pos.distance_to(center)
-		if dist < best_dist and dist < 115.0:
+		var dist := distance_to_rect(player_pos, rect)
+		var center_dist := player_pos.distance_to(center)
+		var closer_to_edge := dist < best_dist
+		var tied_but_closer_to_center := is_equal_approx(dist, best_dist) and center_dist < best_center_dist
+		if dist <= INTERACTION_RANGE and (closer_to_edge or tied_but_closer_to_center):
 			best = item
 			best_dist = dist
+			best_center_dist = center_dist
 	return best
+
+
+func distance_to_rect(point: Vector2, rect: Rect2) -> float:
+	var closest := Vector2(
+		clampf(point.x, rect.position.x, rect.position.x + rect.size.x),
+		clampf(point.y, rect.position.y, rect.position.y + rect.size.y)
+	)
+	return point.distance_to(closest)
 
 
 func handle_measure() -> void:
@@ -429,9 +454,11 @@ func start_finale() -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), WORLD_BG)
-	draw_grid()
+	var viewport_size := get_viewport_rect().size
+	draw_rect(Rect2(Vector2.ZERO, viewport_size), WORLD_BG)
+	draw_grid(viewport_size)
 	draw_scene()
+	draw_interaction_focus()
 	draw_player()
 	draw_ui()
 	if show_title:
@@ -441,44 +468,173 @@ func _draw() -> void:
 		draw_string(ui_font, Vector2(457, 370), "你看到的不是世界，只是世界的切面。", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.95, 0.9, 0.82, title_alpha))
 
 
-func draw_grid() -> void:
-	for x in range(0, 1281, 40):
-		draw_line(Vector2(x, 0), Vector2(x, 720), Color(0.2, 0.2, 0.2, 0.045), 1)
-	for y in range(0, 721, 40):
-		draw_line(Vector2(0, y), Vector2(1280, y), Color(0.2, 0.2, 0.2, 0.045), 1)
+func draw_grid(viewport_size: Vector2) -> void:
+	for x in range(0, int(viewport_size.x) + GRID_STEP, GRID_STEP):
+		draw_line(Vector2(x, 0), Vector2(x, viewport_size.y), Color(0.2, 0.2, 0.2, 0.045), 1)
+	for y in range(0, int(viewport_size.y) + GRID_STEP, GRID_STEP):
+		draw_line(Vector2(0, y), Vector2(viewport_size.x, y), Color(0.2, 0.2, 0.2, 0.045), 1)
+
+
+func draw_floor_zone(rect: Rect2, fill: Color) -> void:
+	draw_rect(rect, fill, true)
+	draw_rect(rect, Color(0.18, 0.15, 0.11, 0.12), false, 1)
+	for x in range(int(rect.position.x), int(rect.position.x + rect.size.x) + GRID_STEP, GRID_STEP):
+		draw_line(Vector2(x, rect.position.y), Vector2(x, rect.position.y + rect.size.y), FLOOR_LINE, 1)
+	for y in range(int(rect.position.y), int(rect.position.y + rect.size.y) + GRID_STEP, GRID_STEP):
+		draw_line(Vector2(rect.position.x, y), Vector2(rect.position.x + rect.size.x, y), FLOOR_LINE, 1)
+
+
+func draw_scene_ground() -> void:
+	match current_scene:
+		0:
+			draw_floor_zone(Rect2(70, 115, 1010, 482), FLOOR)
+			draw_floor_zone(Rect2(755, 137, 303, 438), Color("#ded3bf"))
+		1:
+			draw_floor_zone(Rect2(50, 165, 1110, 377), Color("#e1d5c2"))
+			draw_floor_zone(Rect2(465, 187, 315, 333), Color("#d7cab6"))
+			draw_floor_zone(Rect2(800, 187, 338, 333), Color("#dbc9b5"))
+		2:
+			draw_floor_zone(Rect2(70, 110, 1045, 502), Color("#ded2bd"))
+			draw_floor_zone(Rect2(310, 210, 520, 282), Color("#cfc0a9"))
+		3:
+			draw_floor_zone(Rect2(70, 115, 1040, 482), Color("#e2d7c6"))
+			draw_floor_zone(Rect2(638, 137, 450, 438), Color("#d5c7b9"))
+
+
+func draw_shadow(center: Vector2, size: Vector2) -> void:
+	draw_rect(Rect2(center - size * 0.5, size), SHADOW, true)
+
+
+func draw_terminal(rect: Rect2, title: String) -> void:
+	draw_shadow(rect.get_center() + Vector2(4, 8), rect.size + Vector2(10, 8))
+	draw_rect(rect, Color("#d8ceb8"), true)
+	draw_rect(rect, INK, false, 2)
+	draw_rect(Rect2(rect.position + Vector2(14, 12), Vector2(rect.size.x - 28, 20)), Color("#f3ead6"), true)
+	draw_line(rect.position + Vector2(18, rect.size.y - 18), rect.position + Vector2(rect.size.x - 18, rect.size.y - 18), ACCENT, 2)
+	draw_string(ui_font, rect.position + Vector2(16, rect.size.y + 24), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, INK)
+
+
+func draw_door_frame(rect: Rect2, color: Color, label: String) -> void:
+	draw_rect(rect, Color(color.r, color.g, color.b, 0.18), true)
+	draw_rect(rect, color, false, 3)
+	draw_line(rect.position + Vector2(rect.size.x * 0.5, 8), rect.position + Vector2(rect.size.x * 0.5, rect.size.y - 8), color, 2)
+	draw_string(ui_font, rect.position + Vector2(-10, -10), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, color)
+
+
+func make_regular_polygon(center: Vector2, sides: int, radius: float, rotation: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for i in range(sides):
+		var angle := rotation + TAU * float(i) / float(sides)
+		points.append(center + Vector2(cos(angle), sin(angle)) * radius)
+	return points
+
+
+func draw_regular_polygon(center: Vector2, sides: int, radius: float, fill: Color, outline: Color, rotation: float = -PI * 0.5) -> void:
+	var points := make_regular_polygon(center, sides, radius, rotation)
+	draw_colored_polygon(points, fill)
+	var outline_points := PackedVector2Array()
+	for point in points:
+		outline_points.append(point)
+	outline_points.append(points[0])
+	draw_polyline(outline_points, outline, 2)
+
+
+func draw_polygon_actor(center: Vector2, sides: int, radius: float, color: Color, label: String, phase: float = 0.0) -> void:
+	var bob := sin(pulse * 2.2 + phase) * 2.0
+	var actor_center := center + Vector2(0, bob)
+	draw_shadow(actor_center + Vector2(0, radius + 9), Vector2(radius * 1.7, 8))
+	draw_regular_polygon(actor_center, sides, radius, color, INK, -PI * 0.5 + 0.08 * sin(pulse + phase))
+	if label != "":
+		draw_string(ui_font, actor_center + Vector2(-radius - 12, radius + 26), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, INK)
+
+
+func draw_air_motes(area: Rect2, count: int, color: Color, speed: float) -> void:
+	for i in range(count):
+		var offset := float(i)
+		var x := area.position.x + fmod(offset * 79.0 + pulse * speed, area.size.x)
+		var y := area.position.y + fmod(offset * 53.0 + sin(pulse * 0.7 + offset) * 12.0 + area.size.y, area.size.y)
+		var radius := 1.4 + 0.5 * sin(pulse * 1.8 + offset)
+		draw_circle(Vector2(x, y), radius, color)
+
+
+func draw_interaction_focus() -> void:
+	if not dialog_lines.is_empty() or show_title:
+		return
+	var item := get_nearest_interactable()
+	if item.is_empty():
+		return
+	var rect: Rect2 = item["rect"]
+	var item_color := HYPER if String(item["kind"]) == "slice" else ACCENT
+	var grow := 3.0 + 1.8 * sin(pulse * 5.0)
+	draw_rect(rect.grow(grow), Color(item_color.r, item_color.g, item_color.b, 0.38), false, 2)
+	draw_line(player_pos, rect.get_center(), Color(item_color.r, item_color.g, item_color.b, 0.24), 1)
+	draw_circle(rect.get_center(), 5.0 + sin(pulse * 6.0), Color(item_color.r, item_color.g, item_color.b, 0.65))
 
 
 func draw_scene() -> void:
+	draw_scene_ground()
 	match current_scene:
 		0:
 			draw_label(Vector2(90, 88), "测量局办公室")
-			draw_rect(Rect2(150, 260, 170, 95), Color("#d8ceb8"), true)
-			draw_rect(Rect2(150, 260, 170, 95), INK, false, 2)
-			draw_rect(Rect2(420, 235, 180, 80), Color("#e6dfcf"), true)
-			draw_rect(Rect2(420, 235, 180, 80), MUTED, false, 2)
-			draw_string(ui_font, Vector2(438, 285), "边界样本", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, MUTED)
+			draw_rect(Rect2(95, 150, 295, 34), Color("#f4ead7"), true)
+			draw_rect(Rect2(95, 150, 295, 34), MUTED, false, 1)
+			draw_string(ui_font, Vector2(114, 174), "低维边界测量分局", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, MUTED)
+			draw_terminal(Rect2(150, 260, 170, 95), "案件终端")
+			draw_terminal(Rect2(420, 235, 180, 80), "边界样本")
+			draw_rect(Rect2(805, 180, 170, 350), Color("#cfc3ad"), true)
+			draw_rect(Rect2(805, 180, 170, 350), INK, false, 2)
+			for y in range(220, 520, 44):
+				draw_line(Vector2(820, y), Vector2(958, y), Color(0.15, 0.13, 0.1, 0.28), 2)
+			draw_string(ui_font, Vector2(825, 164), "封存档案", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, INK)
+			draw_polygon_actor(Vector2(635, 410), 6, 24, CIVILIAN, "档案员", 1.2)
+			draw_air_motes(Rect2(90, 137, 965, 455), 14, Color(0.55, 0.48, 0.36, 0.16), 7.0)
+			draw_door_frame(Rect2(965, 300, 80, 120), ACCENT, "监牢走廊")
 			draw_arrow_exit(Vector2(1030, 360))
 		1:
 			draw_label(Vector2(75, 140), "监牢走廊")
-			draw_triangle(Vector2(512, 320), 42, TRIANGLE, true)
-			draw_triangle(Vector2(512, 320), 42, INK, false)
-			draw_rect(Rect2(760, 310, 70, 55), Color("#ded5c5"), true)
-			draw_rect(Rect2(760, 310, 70, 55), INK, false, 2)
-			draw_string(ui_font, Vector2(743, 292), "身份门禁", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, INK)
+			draw_string(ui_font, Vector2(72, 198), "巡逻区", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, MUTED)
+			draw_polygon_actor(Vector2(512, 320), 3, 42, TRIANGLE, "三角形守卫", 0.4)
+			draw_polygon_actor(Vector2(255, 365), 4, 22, Color("#516b73"), "押送员", 1.7)
+			draw_polygon_actor(Vector2(665, 445), 5, 24, CIVILIAN, "记录员", 2.3)
+			draw_door_frame(Rect2(760, 310, 70, 55), WARNING, "身份门禁")
+			var scan_x := 795.0 + sin(pulse * 1.8) * 28.0
+			draw_line(Vector2(scan_x, 190), Vector2(scan_x, 515), Color(WARNING.r, WARNING.g, WARNING.b, 0.42), 3)
+			draw_line(Vector2(scan_x + 9, 190), Vector2(scan_x + 9, 515), Color(1.0, 0.93, 0.72, 0.26), 1)
+			for x in range(470, 745, 48):
+				draw_line(Vector2(x, 186), Vector2(x + 34, 520), Color(0.18, 0.15, 0.12, 0.12), 1)
+			draw_door_frame(Rect2(1035, 300, 90, 130), ACCENT, "封闭囚室")
+			draw_air_motes(Rect2(70, 185, 1060, 325), 10, Color(0.26, 0.22, 0.18, 0.12), 4.0)
 			draw_arrow_exit(Vector2(1100, 360))
 		2:
 			draw_label(Vector2(93, 85), "封闭囚室")
-			draw_rect(Rect2(310, 210, 520, 282), Color(0.94, 0.89, 0.80, 0.35), true)
+			draw_rect(Rect2(310, 210, 520, 282), Color(0.94, 0.89, 0.80, 0.18), true)
+			draw_rect(Rect2(345, 245, 165, 68), Color("#b9ab94"), true)
+			draw_rect(Rect2(345, 245, 165, 68), INK, false, 2)
+			draw_string(ui_font, Vector2(365, 236), "囚犯铺位", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, MUTED)
+			draw_regular_polygon(Vector2(615, 318), 3, 34, Color(TRIANGLE.r, TRIANGLE.g, TRIANGLE.b, 0.08), TRIANGLE, -PI * 0.5)
+			draw_string(ui_font, Vector2(584, 300), "缺失轮廓", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, TRIANGLE)
+			draw_line(Vector2(338, 214), Vector2(808, 486), Color(WARNING.r, WARNING.g, WARNING.b, 0.36), 3)
+			draw_line(Vector2(808, 214), Vector2(338, 486), Color(WARNING.r, WARNING.g, WARNING.b, 0.36), 3)
+			draw_door_frame(Rect2(735, 325, 72, 105), ACCENT, "异象现场")
+			draw_air_motes(Rect2(330, 230, 480, 250), 12, Color(0.2, 0.18, 0.14, 0.16), 3.2)
 			draw_trace(Vector2(458, 372), 1)
 			draw_trace(Vector2(568, 397), 2)
 			draw_trace(Vector2(688, 360), 3)
 			draw_arrow_exit(Vector2(775, 377))
 		3:
 			draw_label(Vector2(90, 88), "异象房间")
+			draw_line(Vector2(625, 135), Vector2(590, 230), Color(HYPER.r, HYPER.g, HYPER.b, 0.35), 2)
+			draw_line(Vector2(625, 135), Vector2(660, 258), Color(HYPER.r, HYPER.g, HYPER.b, 0.28), 2)
+			draw_line(Vector2(625, 575), Vector2(570, 468), Color(HYPER.r, HYPER.g, HYPER.b, 0.28), 2)
+			draw_line(Vector2(625, 575), Vector2(680, 452), Color(HYPER.r, HYPER.g, HYPER.b, 0.35), 2)
+			draw_air_motes(Rect2(120, 150, 970, 430), 28, Color(HYPER.r, HYPER.g, HYPER.b, 0.20), 16.0)
 			draw_slice()
+			draw_shadow(Vector2(895, 368), Vector2(110, 28))
 			draw_rect(Rect2(850, 315, 90, 90), Color("#f2e8cc"), true)
+			draw_regular_polygon(Vector2(895, 360), 8, 26, Color(GOLD.r, GOLD.g, GOLD.b, 0.22), GOLD if passed_slice else MUTED, 0.0)
 			draw_rect(Rect2(850, 315, 90, 90), GOLD if passed_slice else MUTED, false, 2)
 			draw_string(ui_font, Vector2(835, 300), "隐藏证据", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, INK)
+			draw_door_frame(Rect2(1000, 300, 90, 130), ACCENT, "现场出口")
 			draw_arrow_exit(Vector2(1065, 360))
 	if cutscene_orbis:
 		draw_circle(Vector2(1010, 205), 42, Color(ORBIS.r, ORBIS.g, ORBIS.b, 0.95))
@@ -493,18 +649,41 @@ func draw_player() -> void:
 	var p := player_pos
 	var s := player_size
 	var wobble := sin(pulse * 8.0) * 1.2
-	var rect := Rect2(p - Vector2(s * 0.5, s * 0.5), Vector2(s, s))
+	var render_pos := p + player_facing * sin(player_step) * 1.2
+	var rect := Rect2(render_pos - Vector2(s * 0.5, s * 0.5), Vector2(s, s))
+	var side := Vector2(-player_facing.y, player_facing.x)
+	var face_center := render_pos + player_facing * (s * 0.34)
+	draw_shadow(render_pos + Vector2(0, s * 0.63), Vector2(s * 1.18, 9))
 	draw_rect(rect, PLAYER, true)
-	draw_rect(rect.grow(wobble), INK, false, 2)
-	draw_line(p + Vector2(-10, -8), p + Vector2(10, -8), Color("#f0eadf"), 2)
-	draw_string(ui_font, p + Vector2(-33, 42), "方格 47", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, INK)
+	draw_rect(rect.grow(wobble), ACCENT if Input.is_action_pressed("sneak") else INK, false, 2)
+	draw_line(face_center - side * 9.0, face_center + side * 9.0, Color("#f0eadf"), 3)
+	draw_line(render_pos, render_pos + player_facing * (s * 0.56), Color(0.95, 0.92, 0.82, 0.45), 2)
+	draw_rect(Rect2(render_pos - side * 19.0 - player_facing * 5.0, Vector2(10, 10)), ACCENT, true)
+	draw_string(ui_font, render_pos + Vector2(-33, 42), "方格 47", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, INK)
+
+
+func draw_evidence_chip(pos: Vector2, label: String, active: bool) -> void:
+	var chip_color := GOLD if active else Color(0.18, 0.17, 0.15, 0.58)
+	draw_rect(Rect2(pos, Vector2(88, 28)), Color(0.08, 0.08, 0.08, 0.58), true)
+	draw_rect(Rect2(pos, Vector2(88, 28)), chip_color, false, 2)
+	draw_circle(pos + Vector2(15, 14), 5, chip_color)
+	draw_string(ui_font, pos + Vector2(28, 20), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#f4ead9"))
+
+
+func draw_evidence_tracker(viewport_size: Vector2) -> void:
+	var origin := Vector2(max(22.0, viewport_size.x - 304.0), 70)
+	draw_evidence_chip(origin, "墙体", evidence_closed_room)
+	draw_evidence_chip(origin + Vector2(94, 0), "痕迹", evidence_traces)
+	draw_evidence_chip(origin + Vector2(188, 0), "切面", evidence_anomaly)
 
 
 func draw_ui() -> void:
-	draw_rect(Rect2(0, 0, 1280, 58), Color(0.1, 0.1, 0.1, 0.72), true)
+	var viewport_size := get_viewport_rect().size
+	draw_rect(Rect2(0, 0, viewport_size.x, 58), Color(0.1, 0.1, 0.1, 0.72), true)
 	draw_string(ui_font, Vector2(22, 36), "WASD/方向键 移动   Shift 潜行   Q 测量   E 互动   Esc 菜单", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("#f4ead9"))
 	var objective := get_objective()
 	draw_string(ui_font, Vector2(780, 36), objective, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("#f4ead9"))
+	draw_evidence_tracker(viewport_size)
 	if interaction_hint != "":
 		draw_rect(Rect2(360, 625, 560, 44), Color(0.08, 0.08, 0.08, 0.72), true)
 		draw_string(ui_font, Vector2(386, 654), interaction_hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("#fff4dc"))
