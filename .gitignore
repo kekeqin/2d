@@ -1,6 +1,17 @@
 .godot/
 .import/
+.imported/
+
+# Godot export configuration and local build output
 export.cfg
 export_presets.cfg
+build/
+exports/
+
+# Temporary files and logs
 *.tmp
+*.log
 *.translation
+
+# Local Claude Code settings
+.claude/settings.local.json
