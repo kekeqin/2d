@@ -27,7 +27,12 @@ const CIVILIAN := Color("#677f6a")
 const GRID_STEP := 40
 const INTERACTION_RANGE := 75.0
 const DYNAMIC_PASSAGE_WALL := Rect2(610, 300, 28, 120)
-const CONTROLS_TEXT := "WASD/方向键 移动   Shift 潜行   Q 测量   E 互动   Esc 菜单"
+const FIRST_PERSON_RAY_COUNT := 192
+const FIRST_PERSON_FOV := PI * 0.42
+const FIRST_PERSON_MAX_DISTANCE := 760.0
+const FIRST_PERSON_WALL_SCALE := 265.0
+const THIRD_PERSON_CONTROLS_TEXT := "WASD/方向键 移动   Shift 潜行   Q 测量   E 互动   Tab 视角   Esc 菜单"
+const FIRST_PERSON_CONTROLS_TEXT := "W/S 前进后退   A/D 左右转向   Shift 潜行   Q 测量   E 互动   Tab 第三人称"
 const NO_MEASURE_TEXT := "附近没有可测量目标。\n靠近墙体、NPC、门禁或异常切面后按 Q。"
 const NO_INTERACT_TEXT := "附近没有可互动目标。"
 const MENU_TEXT := "菜单暂未开放\n当前 Demo 聚焦调查流程。"
@@ -93,6 +98,9 @@ var pulse := 0.0
 var ui_font: SystemFont
 var dialog_state := DialogState.new()
 
+# View state
+var first_person_view := false
+
 # Runtime systems
 var sfx_controller
 var slice_system := SliceSystem.new()
@@ -132,6 +140,7 @@ func ensure_input_actions() -> void:
 	add_key_action("interact", [KEY_E])
 	add_key_action("measure", [KEY_Q])
 	add_key_action("sneak", [KEY_SHIFT])
+	add_key_action("view_toggle", [KEY_TAB])
 	add_key_action("menu", [KEY_ESCAPE])
 
 
@@ -172,14 +181,23 @@ func _unhandled_input(event: InputEvent) -> void:
 			handle_interact()
 	elif event.is_action_pressed("measure") and not dialog_state.is_active() and not show_title:
 		handle_measure()
+	elif event.is_action_pressed("view_toggle") and not dialog_state.is_active() and not show_title:
+		toggle_view()
 	elif event.is_action_pressed("menu"):
 		measured_text = MENU_TEXT
 		measured_name = "系统"
 
 
+func toggle_view() -> void:
+	first_person_view = not first_person_view
+
+
 # Player and scene state
 func update_player(delta: float) -> void:
-	player_pos = player_controller.update_position(player_pos, delta, walls)
+	if first_person_view:
+		player_pos = player_controller.update_first_person_position(player_pos, delta, walls)
+	else:
+		player_pos = player_controller.update_position(player_pos, delta, walls)
 
 
 func load_scene(index: int) -> void:
@@ -409,16 +427,29 @@ func start_finale() -> void:
 
 
 # Drawing
+func begin_world_draw(_viewport_size: Vector2) -> void:
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func end_world_draw() -> void:
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
 func _draw() -> void:
 	var viewport_size := get_viewport_rect().size
 	draw_rect(Rect2(Vector2.ZERO, viewport_size), WORLD_BG)
-	draw_grid(viewport_size)
-	draw_scene()
-	draw_interaction_focus()
-	draw_player()
+	if first_person_view:
+		draw_first_person_view(viewport_size)
+	else:
+		begin_world_draw(viewport_size)
+		draw_grid(viewport_size)
+		draw_scene()
+		draw_interaction_focus()
+		draw_player()
+		end_world_draw()
 	draw_ui()
 	if show_title:
-		draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), Color(0, 0, 0, 0.75 * title_alpha))
+		draw_rect(Rect2(Vector2.ZERO, viewport_size), Color(0, 0, 0, 0.75 * title_alpha))
 		draw_string(ui_font, Vector2(480, 315), TITLE_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, 58, Color(0.95, 0.9, 0.82, title_alpha))
 		draw_string(ui_font, Vector2(457, 370), TITLE_SUBTITLE, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.95, 0.9, 0.82, title_alpha))
 
@@ -524,6 +555,172 @@ func draw_interaction_focus() -> void:
 	draw_rect(rect.grow(grow), Color(item_color.r, item_color.g, item_color.b, 0.38), false, 2)
 	draw_line(player_pos, rect.get_center(), Color(item_color.r, item_color.g, item_color.b, 0.24), 1)
 	draw_circle(rect.get_center(), 5.0 + sin(pulse * 6.0), Color(item_color.r, item_color.g, item_color.b, 0.65))
+
+
+func draw_first_person_view(viewport_size: Vector2) -> void:
+	draw_first_person_backdrop(viewport_size)
+	draw_first_person_visible_segments(viewport_size)
+	draw_first_person_crosshair(viewport_size)
+
+
+func draw_first_person_backdrop(viewport_size: Vector2) -> void:
+	var sky_rect := Rect2(Vector2.ZERO, Vector2(viewport_size.x, viewport_size.y * 0.52))
+	var floor_rect := Rect2(Vector2(0, viewport_size.y * 0.52), Vector2(viewport_size.x, viewport_size.y * 0.48))
+	draw_rect(sky_rect, Color("#d9d1c0"), true)
+	draw_rect(floor_rect, Color("#8f8371"), true)
+	for y in range(int(viewport_size.y * 0.56), int(viewport_size.y), 38):
+		var alpha := clampf(float(y) / viewport_size.y * 0.18, 0.04, 0.18)
+		draw_line(Vector2(0, y), Vector2(viewport_size.x, y), Color(0.15, 0.13, 0.10, alpha), 1)
+	for i in range(-8, 9):
+		var x := viewport_size.x * 0.5 + float(i) * 92.0
+		draw_line(Vector2(x, viewport_size.y * 0.52), Vector2(x + float(i) * 34.0, viewport_size.y), Color(0.12, 0.10, 0.08, 0.08), 1)
+
+
+func draw_first_person_crosshair(viewport_size: Vector2) -> void:
+	var center := viewport_size * 0.5
+	var color := Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.7)
+	draw_line(center + Vector2(-12, 0), center + Vector2(-4, 0), color, 2)
+	draw_line(center + Vector2(4, 0), center + Vector2(12, 0), color, 2)
+	draw_line(center + Vector2(0, -12), center + Vector2(0, -4), color, 2)
+	draw_line(center + Vector2(0, 4), center + Vector2(0, 12), color, 2)
+
+
+func draw_first_person_visible_segments(viewport_size: Vector2) -> void:
+	var half_fov := FIRST_PERSON_FOV * 0.5
+	var strip_width := ceil(viewport_size.x / float(FIRST_PERSON_RAY_COUNT)) + 1.0
+	for i in range(FIRST_PERSON_RAY_COUNT):
+		var t := float(i) / float(FIRST_PERSON_RAY_COUNT - 1)
+		var relative_angle := lerpf(-half_fov, half_fov, t)
+		var angle := player_controller.facing.angle() + relative_angle
+		var ray_dir := Vector2(cos(angle), sin(angle))
+		var hit := get_first_person_ray_hit(ray_dir)
+		if hit.is_empty():
+			continue
+		var corrected_distance := maxf(18.0, float(hit["distance"]) * cos(relative_angle))
+		draw_first_person_strip(viewport_size, i, strip_width, String(hit["kind"]), corrected_distance)
+
+
+func draw_first_person_strip(viewport_size: Vector2, ray_index: int, strip_width: float, kind: String, distance: float) -> void:
+	var proximity := clampf(1.0 - distance / FIRST_PERSON_MAX_DISTANCE, 0.0, 1.0)
+	var wall_height := clampf(FIRST_PERSON_WALL_SCALE * viewport_size.y / distance, 24.0, viewport_size.y * 0.92)
+	var x := float(ray_index) * viewport_size.x / float(FIRST_PERSON_RAY_COUNT)
+	var y := viewport_size.y * 0.52 - wall_height * 0.5
+	var base_color := get_first_person_kind_color(kind)
+	var shade := lerpf(0.42, 1.08, proximity)
+	var alpha := lerpf(0.54, 0.96, proximity)
+	var color := Color(base_color.r * shade, base_color.g * shade, base_color.b * shade, alpha)
+	draw_rect(Rect2(Vector2(x, y), Vector2(strip_width, wall_height)), color, true)
+	if ray_index % 9 == 0:
+		draw_line(Vector2(x, y), Vector2(x, y + wall_height), Color(0.05, 0.04, 0.03, 0.14), 1)
+	if kind == "slice":
+		var glow := Color(HYPER.r, HYPER.g, HYPER.b, 0.22 + proximity * 0.26)
+		draw_line(Vector2(x, y), Vector2(x, y + wall_height), glow, maxf(2.0, strip_width * 0.7))
+	elif kind == "hidden_evidence" or kind == "orbis":
+		draw_circle(Vector2(x + strip_width * 0.5, y + wall_height * 0.5), 3.0 + proximity * 8.0, Color(GOLD.r, GOLD.g, GOLD.b, 0.32 + proximity * 0.34))
+
+
+func get_first_person_ray_hit(ray_dir: Vector2) -> Dictionary:
+	var best := {}
+	var best_distance := FIRST_PERSON_MAX_DISTANCE
+	for wall_index in range(walls.size()):
+		var wall := walls[wall_index]
+		var distance := ray_rect_hit(player_pos, ray_dir, wall, FIRST_PERSON_MAX_DISTANCE)
+		if distance < best_distance:
+			best_distance = distance
+			best = make_first_person_hit(distance, "wall", Color("#3a3834"), "wall:" + str(wall_index), player_pos + ray_dir * distance)
+	for item_index in range(interactables.size()):
+		var item: Dictionary = interactables[item_index]
+		var item_rect: Rect2 = item["rect"]
+		var kind := String(item["kind"])
+		var distance := ray_rect_hit(player_pos, ray_dir, item_rect.grow(5.0), FIRST_PERSON_MAX_DISTANCE)
+		if distance < best_distance:
+			best_distance = distance
+			best = make_first_person_hit(distance, kind, get_first_person_kind_color(kind), "item:" + str(item_index), player_pos + ray_dir * distance)
+	if current_scene == 3:
+		var slice_distance := ray_circle_hit(player_pos, ray_dir, Vector2(623, 360), maxf(6.0, get_slice_radius()), FIRST_PERSON_MAX_DISTANCE)
+		if slice_distance < best_distance:
+			best_distance = slice_distance
+			best = make_first_person_hit(slice_distance, "slice", HYPER, "slice", player_pos + ray_dir * slice_distance)
+	if cutscene_orbis:
+		var orbis_distance := ray_circle_hit(player_pos, ray_dir, Vector2(1010, 205), 42.0, FIRST_PERSON_MAX_DISTANCE)
+		if orbis_distance < best_distance:
+			best_distance = orbis_distance
+			best = make_first_person_hit(orbis_distance, "orbis", ORBIS, "orbis", player_pos + ray_dir * orbis_distance)
+	return best
+
+
+func make_first_person_hit(distance: float, kind: String, color: Color, hit_id: String, point: Vector2) -> Dictionary:
+	return {
+		"distance": distance,
+		"kind": kind,
+		"color": color,
+		"id": hit_id,
+		"point": point
+	}
+
+
+func get_first_person_kind_color(kind: String) -> Color:
+	match kind:
+		"wall":
+			return Color("#3a3834")
+		"guard":
+			return TRIANGLE
+		"gate", "trace_a", "trace_b", "trace_c", "cell_wall_north":
+			return WARNING
+		"slice":
+			return HYPER
+		"hidden_evidence":
+			return GOLD if passed_slice else MUTED
+		"desk", "wall_sample":
+			return CIVILIAN
+		"exit_office", "exit_prison", "exit_anomaly", "exit_final":
+			return ACCENT
+		"orbis":
+			return ORBIS
+	return ACCENT
+
+
+func ray_rect_hit(origin: Vector2, dir: Vector2, rect: Rect2, max_distance: float) -> float:
+	var min_t := 0.0
+	var max_t := max_distance
+	var rect_min := rect.position
+	var rect_max := rect.position + rect.size
+	if absf(dir.x) < 0.0001:
+		if origin.x < rect_min.x or origin.x > rect_max.x:
+			return INF
+	else:
+		var tx1 := (rect_min.x - origin.x) / dir.x
+		var tx2 := (rect_max.x - origin.x) / dir.x
+		min_t = maxf(min_t, minf(tx1, tx2))
+		max_t = minf(max_t, maxf(tx1, tx2))
+	if absf(dir.y) < 0.0001:
+		if origin.y < rect_min.y or origin.y > rect_max.y:
+			return INF
+	else:
+		var ty1 := (rect_min.y - origin.y) / dir.y
+		var ty2 := (rect_max.y - origin.y) / dir.y
+		min_t = maxf(min_t, minf(ty1, ty2))
+		max_t = minf(max_t, maxf(ty1, ty2))
+	if max_t >= maxf(min_t, 0.0):
+		return maxf(min_t, 0.0)
+	return INF
+
+
+func ray_circle_hit(origin: Vector2, dir: Vector2, center: Vector2, radius: float, max_distance: float) -> float:
+	var offset := origin - center
+	var b := 2.0 * offset.dot(dir)
+	var c := offset.dot(offset) - radius * radius
+	var discriminant := b * b - 4.0 * c
+	if discriminant < 0.0:
+		return INF
+	var root := sqrt(discriminant)
+	var near_t := (-b - root) * 0.5
+	var far_t := (-b + root) * 0.5
+	if near_t >= 0.0 and near_t <= max_distance:
+		return near_t
+	if far_t >= 0.0 and far_t <= max_distance:
+		return far_t
+	return INF
 
 
 func draw_scene() -> void:
@@ -636,7 +833,8 @@ func draw_evidence_tracker(viewport_size: Vector2) -> void:
 func draw_ui() -> void:
 	var viewport_size := get_viewport_rect().size
 	draw_rect(Rect2(0, 0, viewport_size.x, 58), Color(0.1, 0.1, 0.1, 0.72), true)
-	draw_string(ui_font, Vector2(22, 36), CONTROLS_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("#f4ead9"))
+	var controls_text := FIRST_PERSON_CONTROLS_TEXT if first_person_view else THIRD_PERSON_CONTROLS_TEXT
+	draw_string(ui_font, Vector2(22, 36), controls_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("#f4ead9"))
 	var objective := get_objective()
 	draw_string(ui_font, Vector2(780, 36), objective, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("#f4ead9"))
 	draw_evidence_tracker(viewport_size)

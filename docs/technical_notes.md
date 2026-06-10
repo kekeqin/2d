@@ -30,7 +30,7 @@
 
 ## 玩家控制
 
-玩家移动逻辑已从 `main.gd` 抽到 `scripts/player_controller.gd`。当前仍然沿用原型阶段的点位检测和 Rect2 墙体膨胀碰撞，行为应与旧版一致。后续若要支持更复杂地形或更稳定的碰撞，应再评估迁移到 `CharacterBody2D`、`StaticBody2D` 或 TileMap 碰撞。
+玩家移动逻辑已从 `main.gd` 抽到 `scripts/player_controller.gd`。第三人称视角沿用原型阶段的 WASD / 方向键平面移动；伪第一人称视角使用同一套输入动作，其中 W/S 前进后退、A/D 左右转向。两种视角都继续使用 Rect2 墙体膨胀碰撞。后续若要支持更复杂地形或更稳定的碰撞，应再评估迁移到 `CharacterBody2D`、`StaticBody2D` 或 TileMap 碰撞。
 
 ## UI 与绘制
 
@@ -44,6 +44,7 @@ Godot 的 `draw_*` API 依赖 `CanvasItem` 绘制上下文，所以当前不强�
 - `move_down`: S / Down
 - `move_left`: A / Left
 - `move_right`: D / Right
+- `view_toggle`: Tab
 - `interact`: E
 - `measure`: Q
 - `sneak`: Shift

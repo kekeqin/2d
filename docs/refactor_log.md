@@ -101,6 +101,19 @@
 
 行为要求：移动手感、潜行速度、碰撞结果不变。
 
+### 视角切换
+
+修改：`scripts/main.gd`、`scripts/player_controller.gd`、`project.godot`
+
+整理内容：
+
+- 新增 `view_toggle` 输入动作，Tab 切换第三人称 / 伪第一人称视角。
+- 第三人称保留原 WASD / 方向键平面移动。
+- 伪第一人称使用 W/S 前进后退、A/D 左右转向。
+- 使用 2D 射线采样和竖向条带绘制伪 3D 观察画面。
+
+行为要求：原第三人称流程不变；第一人称视角下仍可测量、互动、潜行和推进 Demo。
+
 ### 证据状态
 
 新增：`scripts/evidence_state.gd`
