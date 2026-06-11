@@ -54,7 +54,7 @@ Godot 的 `draw_*` API 依赖 `CanvasItem` 绘制上下文，所以当前不强�
 
 ## 字体策略
 
-当前仍使用 `SystemFont` 并优先查找 Windows 中文字体。后续发布 Demo 前建议在 `assets/fonts/` 中加入有授权的中文字体，例如 Noto Sans CJK / 思源黑体，并改用项目内 FontFile 或 Theme。字体目录下的 `assets/fonts/README.md` 记录了授权和提交注意事项。
+当前文本文件保持 UTF-8，检查中未发现典型乱码标记。运行时仍使用 `SystemFont`，但已扩展为 Windows / macOS / Linux 常见 CJK 字体候选列表，降低中文显示为方块、空白或缺字的风险。该方案仍依赖目标系统实际安装的字体；发布 Demo 前建议在 `assets/fonts/` 中加入有授权的中文字体，例如 Noto Sans CJK / 思源黑体，并优先加载项目内 FontFile 或统一 Theme。字体目录下的 `assets/fonts/README.md` 记录了授权和提交注意事项。
 
 ## 验证方式
 

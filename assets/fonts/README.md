@@ -1,12 +1,13 @@
 # 字体资源说明
 
-当前 Demo 仍在 `scripts/main.gd` 中使用 `SystemFont`，优先查找 Windows 系统字体：
+当前 Demo 仍在 `scripts/main.gd` 中使用 `SystemFont`，并通过跨平台 CJK 字体候选列表降低中文缺字风险：
 
-- Microsoft YaHei
-- SimHei
-- Arial
+- Windows: Microsoft YaHei / Microsoft YaHei UI / SimHei / SimSun
+- macOS: PingFang SC / Hiragino Sans GB / Arial Unicode MS
+- Linux: Noto Sans CJK SC / Noto Sans SC / Source Han Sans SC / WenQuanYi Micro Hei
+- Fallback: Arial
 
-这适合本机原型验证，但不适合跨平台发布。后续发布 Demo 前，建议在本目录放入有明确授权的中文字体文件，并将 UI 字体改为项目内 `FontFile` 或统一 Theme。
+这可以覆盖常见开发环境，但仍依赖目标系统实际安装的字体。后续发布 Demo 前，建议在本目录放入有明确授权的中文字体文件，并让 `scripts/main.gd` 优先加载项目内 `FontFile` 或统一 Theme。
 
 推荐方向：
 

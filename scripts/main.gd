@@ -74,6 +74,21 @@ const PROP_LABELS := {
 }
 const TITLE_TEXT := "切面之外"
 const TITLE_SUBTITLE := "你看到的不是世界，只是世界的切面。"
+const BUNDLED_CJK_FONT_PATH := "res://assets/fonts/NotoSansCJKsc-Regular.otf"
+const CJK_FONT_NAMES := [
+	"Microsoft YaHei",
+	"Microsoft YaHei UI",
+	"SimHei",
+	"SimSun",
+	"Noto Sans CJK SC",
+	"Noto Sans SC",
+	"Source Han Sans SC",
+	"PingFang SC",
+	"Hiragino Sans GB",
+	"WenQuanYi Micro Hei",
+	"Arial Unicode MS",
+	"Arial"
+]
 
 # Player state
 var player_pos := Vector2(170, 350)
@@ -95,7 +110,7 @@ var interaction_hint := ""
 var show_title := false
 var title_alpha := 0.0
 var pulse := 0.0
-var ui_font: SystemFont
+var ui_font: Font
 var dialog_state := DialogState.new()
 
 # View state
@@ -111,8 +126,7 @@ var interactables: Array[Dictionary] = []
 
 # Lifecycle
 func _ready() -> void:
-	ui_font = SystemFont.new()
-	ui_font.font_names = PackedStringArray(["Microsoft YaHei", "SimHei", "Arial"])
+	ui_font = create_cjk_font()
 	setup_audio()
 	ensure_input_actions()
 	set_process(true)
@@ -120,6 +134,17 @@ func _ready() -> void:
 
 
 # Runtime setup
+func create_cjk_font() -> Font:
+	if ResourceLoader.exists(BUNDLED_CJK_FONT_PATH):
+		var bundled_font := load(BUNDLED_CJK_FONT_PATH)
+		if bundled_font is Font:
+			return bundled_font
+
+	var system_font := SystemFont.new()
+	system_font.font_names = PackedStringArray(CJK_FONT_NAMES)
+	return system_font
+
+
 func setup_audio() -> void:
 	sfx_controller = SfxController.new()
 	add_child(sfx_controller)
