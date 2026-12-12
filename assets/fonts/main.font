@@ -1,0 +1,7 @@
+font: "/assets/fonts/SliceDemoCJK.ttf"
+material: "/builtins/fonts/font-df.material"
+size: 32
+output_format: TYPE_DISTANCE_FIELD
+all_chars: true
+cache_width: 1024
+cache_height: 1024

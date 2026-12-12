@@ -2,7 +2,7 @@
 .import/
 .imported/
 
-# Godot export configuration and local build output
+# Legacy Godot cache and export output
 export.cfg
 export_presets.cfg
 build/
@@ -15,3 +15,10 @@ exports/
 
 # Local Claude Code settings
 .claude/settings.local.json
+
+# Defold local build/cache output
+.internal/
+.build/
+build/default/
+.tools/
+__pycache__/

@@ -1,0 +1,3 @@
+sound: "/assets/audio/warning.wav"
+looping: 0
+gain: 0.6

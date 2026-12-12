@@ -83,6 +83,6 @@ Demo 目标是调查一名三角形囚犯如何从完全封闭的房间中消失
 ## 相关文档
 
 - `docs/demo_scope.md`：当前 Demo 范围和验收标准。
-- `docs/technical_notes.md`：Godot 工程技术说明。
+- `docs/technical_notes.md`：Defold 工程技术说明。
 - `docs/art_audio_direction.md`：美术与音频方向。
 - `新建文本文档.txt`：完整原始设计文档。

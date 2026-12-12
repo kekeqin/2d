@@ -1,109 +1,79 @@
-# Godot 编辑器验证风险清单
+> 当前第一人称使用纯二维平面内的可见边界生成水平视带。本轮验证范围见 `run_readiness.md`。
 
-本清单用于第一次打开 Godot 验证本轮重构时快速定位高风险点。静态检查不能覆盖这些问题。
+# Defold 编辑器验证风险清单
 
-## 1. preload 路径和脚本解析
+本清单用于在 Defold 编辑器和 Windows 运行包中快速定位入口、资源和绘制风险。
 
-重点关注 Output 面板是否出现：
+## 1. 项目入口和资源路径
 
-- `res://scripts/scene_data.gd` 找不到。
-- `res://scripts/sfx_controller.gd` 找不到。
-- `res://scripts/dialog_state.gd` 找不到。
-- `res://scripts/slice_system.gd` 找不到。
-- `res://scripts/player_controller.gd` 找不到。
-- `res://scripts/evidence_state.gd` 找不到。
-- `res://scripts/dialog_data.gd` 找不到。
-- `res://scripts/feedback_copy.gd` 找不到。
+重点关注 Console 是否出现：
 
-如果出现，优先检查文件名、路径大小写和 `preload()` 字符串。
+- `game.project` 无法读取。
+- `/main/main.collectionc` 找不到。
+- `/main/main.go` 找不到。
+- `/main/main.gui` 找不到。
+- `/main/main.gui_script` 找不到。
+- `require "main.game_data"` 失败。
+- 确认 `main.world`、`main.investigation`、`main.interaction`、`main.scene_geometry`、`main.renderer` 及其依赖能随主 GUI 加载。检查切换房间或开门后，碰撞、视带、互动和提示能否同时更新。
 
-## 2. GDScript 类型和字典访问
+## 2. GUI 资源格式
 
 重点风险：
 
-- `Array[String]` 与普通 `Array` 互转。
-- `Dictionary` 中取 `scene_data["walls"]`、`scene_data["interactables"]` 后使用 `assign()`。
-- 标签常量字典如 `SCENE_LABELS[0]`、`PROP_LABELS["..."]` 的键名是否存在。
-- `DialogData.get_lines()` 是否返回 Godot 可接受的 `Array[String]`。
+- `main/main.gui` 的 `material`、`fonts` 或 `max_nodes` 字段不被当前 Defold 版本接受。
+- 动态 GUI texture 创建失败。
+- `gui.new_pie_node`、`gui.set_inner_radius`、`gui.set_fill_angle` 在目标版本行为不同。
 
-如遇类型错误，优先检查这些位置。
-
-## 3. 输入映射
-
-`project.godot` 已手写 `[input]` 段，并且 `main.gd` 保留运行时兜底。
+## 3. 输入绑定
 
 重点验证：
 
 - WASD / 方向键。
 - Q / E。
 - Shift。
+- Tab。
 - Esc。
 
-如果 Project Settings 中 Input Map 显示异常，优先使用 Godot 编辑器重新保存输入映射。
+如果输入无效，优先在 Defold Editor 的 Input Binding 视图中重新保存 `input/game.input_binding`。
 
-## 4. 玩家控制
+## 4. 中文字体
 
-玩家移动已拆到 `player_controller.gd`，但应保持原行为。
+当前使用 OFL 授权 Noto Sans SC 的项目子集。若出现缺字、方块或空白：
+
+1. 确认 `main/main.gui` 中 `default` 指向 `assets/fonts/main.font`。
+2. 新增中文后运行 `python scripts/prepare_assets.py` 重建字体子集。
+3. clean build 后再检查，避免旧字形缓存。
+
+## 5. 玩家控制和碰撞
 
 重点验证：
 
 - 移动方向是否正确。
 - Shift 是否减速。
-- 头部朝向/玩家正面线条是否仍跟随移动方向。
-- 墙体碰撞是否仍阻挡玩家。
+- 头部朝向线条是否跟随移动方向。
+- 墙体碰撞是否阻挡玩家。
 - 切面通道打开时是否可以穿过。
 
-## 5. 场景数据
-
-场景数据已从 `main.gd` 移到 `scene_data.gd`。
+## 6. 流程状态
 
 重点验证：
 
-- 每个场景出生点是否正确。
-- 每个交互目标位置是否正确。
-- 测量文本是否正确显示。
-- 交互提示是否正确显示。
-- 动态墙 `DYNAMIC_PASSAGE_WALL` 是否仍和场景 3 的切面通道逻辑匹配。
+- 未接任务时不能离开办公室。
+- 未通过守卫确认时不能进入囚室。
+- 未记录墙体和中断痕迹时不能进入异象房间。
+- 未穿过通道时不能收集隐藏证据。
+- 收集异常证据后可以触发结尾。
 
-## 6. 对话和反馈
-
-对话文本已移到 `dialog_data.gd`，反馈文案已移到 `feedback_copy.gd`。
+## 7. 绘制和性能
 
 重点验证：
 
-- 调度员、守卫、Orbis、Sphere 的说话人正确。
-- 对话顺序正确。
-- 按 E 推进不会跳句或卡住。
-- 任务缺失、门禁拒绝、证据不足、无法接近、现场未完成等反馈仍能出现。
+- 俯视图中墙、人物和家具由线段或圆周围出，内部露出纸色。守卫的三个顶点与第一人称使用的轮廓一致。
+- 四个场景的第一人称环境线段都在同一水平线上，玩家标记位于下方。检查两条可见边相接处的角点、端向观察门槛时的点，以及被遮挡的角点消失。
+- 三角守卫可以挡住远墙中段，两侧继续显示同一堵墙。走近守卫时其可见宽度增加，向右转时其位置向左移动。
+- 门禁授权后须看得见门洞后的场景。切面扩大、缩小和消失时对应的色段同步更新。
+- 面向横越视野的长墙、部分出屏的物体和近处圆周时，检查边缘连续可见，遮挡按每个方向单独计算。
+- 证据芯片、互动提示、测量面板和对话框不重叠到不可读。
+- 动态节点没有明显闪烁或严重掉帧。
 
-## 7. 证据系统
-
-证据状态已移到 `evidence_state.gd`。
-
-重点验证：
-
-- 记录北侧墙体后，“墙体”芯片点亮。
-- 记录中断痕迹后，“痕迹”芯片点亮。
-- 收集隐藏证据后，“切面”芯片点亮。
-- 只有墙体 + 中断痕迹齐全时才能进入异象房间。
-- 只有收集异常证据后才能完成现场出口。
-
-## 8. 绘制标签
-
-绘制标签已常量化。
-
-重点验证：
-
-- 场景名没有消失。
-- 门标签没有消失。
-- NPC 标签没有消失。
-- 标题画面和副标题正常。
-- “边界短暂断开”和“观察切面扩大规律”正常切换。
-
-## 9. 首次验证建议顺序
-
-1. 打开项目，先看 Output 是否有脚本解析错误。
-2. 如果没有解析错误，运行主场景。
-3. 先只测试移动、Q/E、Esc。
-4. 再按 `docs/manual_test_checklist.md` 完整走流程。
-5. 如果某一步失败，优先按本清单对应章节定位。
+每次变更后运行 `python tests/run_tests.py`，构建 Windows 包并在实际窗口核对画面。本轮验证范围见 `run_readiness.md`。

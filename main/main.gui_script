@@ -1,0 +1,212 @@
+-- Defold owns the GUI instance. Its game state is a plain Lua table so world
+-- and rendering code do not cross the native script boundary for each field.
+local data = require "main.game_data"
+local draw_nodes = require "main.draw_nodes"
+local windows_ime = require "main.windows_ime"
+local world = require "main.world"
+local story = require "main.investigation"
+local renderer = require "main.renderer"
+
+local draw_frame, window_active = renderer.frame, renderer.window_active
+local pause_options = renderer.pause_options
+local load_scene = world.load_scene
+local ACTION = {
+	move_up = hash("move_up"),
+	move_down = hash("move_down"),
+	move_left = hash("move_left"),
+	move_right = hash("move_right"),
+	interact = hash("interact"),
+	measure = hash("measure"),
+	sneak = hash("sneak"),
+	view_toggle = hash("view_toggle"),
+	menu = hash("menu"),
+	confirm = hash("confirm")
+}
+
+local function on_window_event(host, event, event_data)
+	local self = host.game
+	local was_active = window_active(self)
+	if event == window.WINDOW_EVENT_FOCUS_LOST then
+		self.focused = false
+	elseif event == window.WINDOW_EVENT_FOCUS_GAINED then
+		self.focused = true
+		windows_ime.detach()
+	elseif event == window.WINDOW_EVENT_ICONIFIED then
+		self.iconified = true
+	elseif event == window.WINDOW_EVENT_DEICONIFIED then
+		self.iconified = false
+	end
+	if window_active(self) ~= was_active then
+		self.input = {}
+		self.confirmation_keys = {}
+		self.control_transition_key = nil
+		draw_frame(self)
+	end
+end
+
+function init(host)
+	local self = {}
+	host.game = self
+	windows_ime.detach()
+	msg.post(".", "acquire_input_focus")
+	self.drawing = draw_nodes.new()
+	self.confirmation_keys = {}
+	self.muted = false
+	self.player_mark_line = false
+	self.focused = true
+	self.iconified = false
+	story.reset(self)
+	draw_frame(self)
+	window.set_listener(on_window_event)
+end
+
+function final(host)
+	windows_ime.restore()
+	window.set_listener(nil)
+	draw_nodes.release(host.game.drawing)
+	host.game = nil
+end
+
+function update(host, dt)
+	local self = host.game
+	self.control_transition_key = nil
+	if not window_active(self) or self.paused or self.deduction_open then return end
+	if self.show_title then
+		if self.title_alpha < 1 then
+			self.title_alpha = math.min(1, self.title_alpha + dt * 1.2)
+			draw_frame(self)
+		end
+		return
+	end
+	world.advance(self, dt, story.start_finale)
+	draw_frame(self)
+end
+
+local function set_input_flag(self, action_id, action)
+	local pressed = action.pressed
+	local released = action.released
+	if action_id == ACTION.move_up then
+		if pressed then self.input.up = true elseif released then self.input.up = false end
+	elseif action_id == ACTION.move_down then
+		if pressed then self.input.down = true elseif released then self.input.down = false end
+	elseif action_id == ACTION.move_left then
+		if pressed then self.input.left = true elseif released then self.input.left = false end
+	elseif action_id == ACTION.move_right then
+		if pressed then self.input.right = true elseif released then self.input.right = false end
+	elseif action_id == ACTION.sneak then
+		if pressed then self.input.sneak = true elseif released then self.input.sneak = false end
+	end
+end
+
+local function activate_menu(self)
+	if self.confirm_action then
+		if self.confirm_action == "restart" then story.reset(self)
+		else msg.post("@system:", "exit", {code = 0}) end
+	elseif self.menu_choice == 1 then
+		self.paused = false
+	elseif self.menu_choice == 2 then self.confirm_action = "restart"
+	elseif self.menu_choice == 3 then self.muted = not self.muted
+	elseif self.menu_choice == 4 then self.player_mark_line = not self.player_mark_line
+	else self.confirm_action = "quit" end
+end
+
+function on_input(host, action_id, action)
+	local self = host.game
+	if not window_active(self) then return false end
+	if action.released and self.control_transition_key == action_id then self.control_transition_key = nil end
+	if action_id == ACTION.interact or action_id == ACTION.confirm then
+		if action.released then
+			self.confirmation_keys[action_id] = nil
+			return true
+		elseif action.pressed then
+			-- A single E/Enter chord can span a change of menu or dialogue.
+			if next(self.confirmation_keys) then
+				self.confirmation_keys[action_id] = true
+				return true
+			end
+			if action_id == ACTION.interact or self.paused or self.deduction_open or story.dialog_active(self)
+					or self.show_title or self.measured_text ~= "" then
+				self.confirmation_keys[action_id] = true
+			end
+		end
+	end
+	-- Defold dispatches one action per hash from the same keyboard sample.
+	-- The remaining presses in this sample still belong to the previous controls.
+	if action.pressed and self.control_transition_key then
+		-- Newly measured evidence needs a separate E press. Movement is independent.
+		if self.control_transition_key ~= ACTION.measure or action_id == ACTION.interact then return true end
+	end
+	if action.pressed and action_id == ACTION.menu then
+		if self.confirm_action then self.confirm_action = nil
+		elseif self.deduction_open then self.deduction_open = false
+		else self.paused = not self.paused end
+		self.input = {}
+		self.control_transition_key = action_id
+		draw_frame(self)
+		return true
+	end
+	if self.paused then
+		if action.pressed then
+			if not self.confirm_action and action_id == ACTION.move_up then self.menu_choice = (self.menu_choice - 2) % #pause_options + 1
+			elseif not self.confirm_action and action_id == ACTION.move_down then self.menu_choice = self.menu_choice % #pause_options + 1
+			elseif action_id == ACTION.interact or action_id == ACTION.confirm then
+				local previous_prompt = self.confirm_action
+				activate_menu(self)
+				if not self.paused or previous_prompt ~= self.confirm_action then self.control_transition_key = action_id end
+			end
+			draw_frame(self)
+		end
+		return true
+	end
+	if self.deduction_open then
+		if action.pressed then
+			local choices = data.case.choices
+			if action_id == ACTION.move_up or action_id == ACTION.move_down then
+				local direction = action_id == ACTION.move_up and -1 or 1
+				self.deduction_choice = (self.deduction_choice - 1 + direction) % #choices + 1
+				self.deduction_feedback = nil
+			elseif action_id == ACTION.interact or action_id == ACTION.confirm then
+				self.deduction_feedback = choices[self.deduction_choice].rejection
+				if not self.deduction_feedback then
+					self.deduction_open = false
+					load_scene(self, 3)
+					self.control_transition_key = action_id
+				end
+			end
+			draw_frame(self)
+		end
+		return true
+	end
+	if story.dialog_active(self) then
+		if action.pressed and (action_id == ACTION.interact or action_id == ACTION.confirm) then
+			local previous_lines = self.dialog.lines
+			story.advance_dialog(self)
+			if previous_lines ~= self.dialog.lines then self.control_transition_key = action_id end
+			draw_frame(self)
+		end
+		return true
+	end
+	set_input_flag(self, action_id, action)
+	if not action.pressed then return true end
+	local previous_controls = self.input
+	if self.show_title then
+		if action_id == ACTION.interact or action_id == ACTION.confirm then
+			self.paused, self.menu_choice, self.confirm_action = true, 2, "restart"
+			self.input = {}
+		else return true end
+	elseif action_id == ACTION.interact then
+		story.interact(self)
+	elseif action_id == ACTION.measure then
+		if story.measure(self) then self.control_transition_key = action_id end
+	elseif action_id == ACTION.confirm and self.measured_text ~= "" then
+		self.measured_name, self.measured_text = "", ""
+	elseif action_id == ACTION.view_toggle then
+		self.first_person_view = not self.first_person_view
+		self.input = {}
+	else return true end
+	-- Loading a scene, entering a modal or toggling the view replaces the movement state.
+	if self.input ~= previous_controls then self.control_transition_key = action_id end
+	-- Modal actions can stop update(), so their first frame must be drawn here.
+	draw_frame(self)
+	return true
+end

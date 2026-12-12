@@ -1,0 +1,61 @@
+key_trigger {
+  input: KEY_W
+  action: "move_up"
+}
+key_trigger {
+  input: KEY_UP
+  action: "move_up"
+}
+key_trigger {
+  input: KEY_S
+  action: "move_down"
+}
+key_trigger {
+  input: KEY_DOWN
+  action: "move_down"
+}
+key_trigger {
+  input: KEY_A
+  action: "move_left"
+}
+key_trigger {
+  input: KEY_LEFT
+  action: "move_left"
+}
+key_trigger {
+  input: KEY_D
+  action: "move_right"
+}
+key_trigger {
+  input: KEY_RIGHT
+  action: "move_right"
+}
+key_trigger {
+  input: KEY_E
+  action: "interact"
+}
+key_trigger {
+  input: KEY_Q
+  action: "measure"
+}
+key_trigger {
+  input: KEY_LSHIFT
+  action: "sneak"
+}
+key_trigger {
+  input: KEY_RSHIFT
+  action: "sneak"
+}
+key_trigger {
+  input: KEY_TAB
+  action: "view_toggle"
+}
+key_trigger {
+  input: KEY_ESC
+  action: "menu"
+}
+
+key_trigger {
+  input: KEY_ENTER
+  action: "confirm"
+}

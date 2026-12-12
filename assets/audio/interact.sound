@@ -1,0 +1,3 @@
+sound: "/assets/audio/interact.wav"
+looping: 0
+gain: 0.6
